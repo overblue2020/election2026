@@ -204,3 +204,93 @@ function colorCamps() {
     sh.setConditionalFormatRules(rules);
   });
 }
+
+// ===== 開票後計分 =====
+// 依開票結果計分，輸出到「積分排名」分頁（原始「預測名單」不動）。
+// 驗票結果若改變，只要修改 RESULTS 後重新執行 rankResults 即可。
+const RANK_SHEET_NAME = '積分排名';
+const RESULTS = {
+  taipei: '蔣萬安', margin: 781312 - 664586, ntpc: '李四川', khh: '賴瑞隆',
+  counties: {
+    '基隆市': '謝國樑', '桃園市': '張善政', '新竹市': '高虹安', '新竹縣': '鄭朝方', '苗栗縣': '鍾東錦',
+    '台中市': '何欣純', '彰化縣': '陳素月', '南投縣': '許淑華', '宜蘭縣': '林國漳', '花蓮縣': '游淑貞',
+    '雲林縣': '劉建國', '嘉義市': '王美惠', '嘉義縣': '蔡易餘', '台南市': '陳亭妃', '屏東縣': '周春米',
+    '台東縣': '吳秀華', '澎湖縣': '陳振中', '金門縣': '陳玉珍', '連江縣': '王忠銘'
+  },
+  q1: '落選',   // 佀廣洋
+  q2: 476,      // 新店選區 張佑輔 得票數
+  q3green: 10   // 民進黨縣市長席次（泛藍 = 22 - 此數）
+};
+
+function rankResults() {
+  const R = RESULTS;
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const src = ss.getSheetByName(SHEET_NAME);
+  const data = src.getRange(2, 1, src.getLastRow() - 1, 29).getValues().filter(r => String(r[1]).trim());
+  const marginErr = r => Math.abs(Number(r[3]) - R.margin);
+  const tpRight = data.filter(r => r[2] === R.taipei);
+  const bestM = tpRight.length ? Math.min.apply(null, tpRight.map(marginErr)) : null;
+  const bestQ2 = Math.min.apply(null, data.map(r => Math.abs(Number(r[26]) - R.q2)));
+
+  const scored = data.map(r => {
+    let s = 0; const win = {};
+    if (r[2] === R.taipei) { s += 15; win[2] = 1; if (marginErr(r) === bestM) { s += 15; win[3] = 1; } }
+    if (r[4] === R.ntpc) { s += 10; win[4] = 1; }
+    if (r[5] === R.khh) { s += 10; win[5] = 1; }
+    COUNTIES.forEach((c, i) => { if (r[6 + i] === R.counties[c]) { s += 2; win[6 + i] = 1; } });
+    if (r[25] === R.q1) { s += 4; win[25] = 1; }
+    if (Math.abs(Number(r[26]) - R.q2) === bestQ2) { s += 4; win[26] = 1; }
+    if (Number(r[27]) === R.q3green) { s += 4; win[27] = 1; win[28] = 1; }
+    return { r: r, s: s, win: win, me: marginErr(r) };
+  });
+  // 總分高者在前；同分時台北票差較接近者勝
+  scored.sort((a, b) => b.s - a.s || a.me - b.me);
+
+  const header = ['名次', '總積分', '暱稱'].concat(HEADER.slice(2, 29), ['送出時間']);
+  const actual = ['開票結果', '', '中選會開票結果', R.taipei, R.margin, R.ntpc, R.khh]
+    .concat(COUNTIES.map(c => R.counties[c]), [R.q1, R.q2, R.q3green, 22 - R.q3green, '']);
+  const rows = [header, actual];
+  let rank = 0;
+  scored.forEach((x, i) => {
+    const prev = scored[i - 1];
+    if (!prev || prev.s !== x.s || prev.me !== x.me) rank = i + 1;
+    rows.push([rank, x.s, String(x.r[1])].concat(x.r.slice(2, 29), [x.r[0]]));
+  });
+
+  let sh = ss.getSheetByName(RANK_SHEET_NAME);
+  if (sh) { sh.clear(); sh.setConditionalFormatRules([]); } else { sh = ss.insertSheet(RANK_SHEET_NAME, 0); }
+  const W = header.length, H = rows.length;
+  sh.getRange(1, 1, H, W).setValues(rows);
+
+  const green = { bg: '#c8e6c9', fg: '#1b5e20' }, blue = { bg: '#cfe0fc', fg: '#0d3c8c' };
+  const camp = v => GREEN_CANDIDATES.indexOf(String(v)) !== -1 ? green : blue;
+  const candCols = [2, 4, 5].concat(COUNTIES.map((c, i) => 6 + i)); // 原始欄位索引
+  const redCols = [3, 25, 26, 27, 28];                                // 數字題與加分題：押中者紅字
+  const bg = [], fg = [], bold = [];
+  rows.forEach((row, ri) => {
+    const b = [], f = [], w = [];
+    for (let c = 0; c < W; c++) { b.push(ri === 1 ? '#eeeeee' : '#ffffff'); f.push('#000000'); w.push(ri <= 1 ? 'bold' : 'normal'); }
+    if (ri >= 1) {
+      const win = ri === 1 ? null : scored[ri - 2].win;
+      candCols.forEach(k => {
+        const c = k + 1; // 輸出欄位索引
+        if (ri === 1 || win[k]) { const col = camp(row[c]); b[c] = col.bg; f[c] = col.fg; }
+      });
+      if (ri >= 2) redCols.forEach(k => { if (win[k]) { f[k + 1] = '#d32f2f'; w[k + 1] = 'bold'; } });
+      if (ri >= 2) w[1] = 'bold';
+    }
+    bg.push(b); fg.push(f); bold.push(w);
+  });
+  const all = sh.getRange(1, 1, H, W);
+  all.setBackgrounds(bg).setFontColors(fg).setFontWeights(bold).setVerticalAlignment('middle');
+  sh.getRange(2, 5, H - 1, 1).setNumberFormat('#,##0');   // 台北票差
+  sh.getRange(2, 28, H - 1, 1).setNumberFormat('#,##0');  // 加分2 得票數
+  sh.getRange(3, W, Math.max(H - 2, 1), 1).setNumberFormat('MM/dd HH:mm');
+  sh.getRange(1, 1, 1, W).setBackground('#37474f').setFontColor('#ffffff').setFontWeight('bold');
+  sh.setFrozenRows(2); sh.setFrozenColumns(3);
+  for (let c = 1; c <= W; c++) sh.setColumnWidth(c, 50);
+  sh.setColumnWidth(3, 110); sh.setColumnWidth(5, 70); sh.setColumnWidth(28, 60); sh.setColumnWidth(W, 90);
+  sh.activate();
+  Logger.log('票差最佳誤差 ' + bestM + '；加分2 最佳誤差 ' + bestQ2);
+  Logger.log(rows.slice(2).map(r => r[0] + '. ' + r[2] + ' ' + r[1] + '分').join(' | '));
+}
