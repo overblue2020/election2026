@@ -249,7 +249,10 @@ function rankResults() {
   const header = ['名次', '總積分', '暱稱'].concat(HEADER.slice(2, 29), ['送出時間']);
   const actual = ['開票結果', '', '中選會開票結果', R.taipei, R.margin, R.ntpc, R.khh]
     .concat(COUNTIES.map(c => R.counties[c]), [R.q1, R.q2, R.q3green, 22 - R.q3green, '']);
-  const rows = [header, actual];
+  // 第二列：各欄配分
+  const weights = ['', '100分', '配分', '15分', '15分', '10分', '10分']
+    .concat(COUNTIES.map(() => '2分'), ['4分', '4分', '4分', '（同題）', '']);
+  const rows = [header, weights, actual];
   let rank = 0;
   scored.forEach((x, i) => {
     const prev = scored[i - 1];
@@ -269,28 +272,30 @@ function rankResults() {
   const bg = [], fg = [], bold = [];
   rows.forEach((row, ri) => {
     const b = [], f = [], w = [];
-    for (let c = 0; c < W; c++) { b.push(ri === 1 ? '#eeeeee' : '#ffffff'); f.push('#000000'); w.push(ri <= 1 ? 'bold' : 'normal'); }
-    if (ri >= 1) {
-      const win = ri === 1 ? null : scored[ri - 2].win;
+    const rowBg = ri === 1 ? '#fff3cd' : ri === 2 ? '#eeeeee' : '#ffffff';
+    for (let c = 0; c < W; c++) { b.push(rowBg); f.push(ri === 1 ? '#7a5b00' : '#000000'); w.push(ri <= 2 ? 'bold' : 'normal'); }
+    if (ri >= 2) {
+      const win = ri === 2 ? null : scored[ri - 3].win;
       candCols.forEach(k => {
         const c = k + 1; // 輸出欄位索引
-        if (ri === 1 || win[k]) { const col = camp(row[c]); b[c] = col.bg; f[c] = col.fg; }
+        if (ri === 2 || win[k]) { const col = camp(row[c]); b[c] = col.bg; f[c] = col.fg; }
       });
-      if (ri >= 2) redCols.forEach(k => { if (win[k]) { f[k + 1] = '#d32f2f'; w[k + 1] = 'bold'; } });
-      if (ri >= 2) w[1] = 'bold';
+      if (ri >= 3) redCols.forEach(k => { if (win[k]) { f[k + 1] = '#d32f2f'; w[k + 1] = 'bold'; } });
+      if (ri >= 3) w[1] = 'bold';
     }
     bg.push(b); fg.push(f); bold.push(w);
   });
   const all = sh.getRange(1, 1, H, W);
   all.setBackgrounds(bg).setFontColors(fg).setFontWeights(bold).setVerticalAlignment('middle');
-  sh.getRange(2, 5, H - 1, 1).setNumberFormat('#,##0');   // 台北票差
-  sh.getRange(2, 28, H - 1, 1).setNumberFormat('#,##0');  // 加分2 得票數
-  sh.getRange(3, W, Math.max(H - 2, 1), 1).setNumberFormat('MM/dd HH:mm');
+  sh.getRange(3, 5, H - 2, 1).setNumberFormat('#,##0');   // 台北票差
+  sh.getRange(3, 28, H - 2, 1).setNumberFormat('#,##0');  // 加分2 得票數
+  sh.getRange(4, W, Math.max(H - 3, 1), 1).setNumberFormat('MM/dd HH:mm');
+  sh.getRange(2, 1, 1, W).setHorizontalAlignment('center');
   sh.getRange(1, 1, 1, W).setBackground('#37474f').setFontColor('#ffffff').setFontWeight('bold');
-  sh.setFrozenRows(2); sh.setFrozenColumns(3);
+  sh.setFrozenRows(3); sh.setFrozenColumns(3);
   for (let c = 1; c <= W; c++) sh.setColumnWidth(c, 50);
   sh.setColumnWidth(3, 110); sh.setColumnWidth(5, 70); sh.setColumnWidth(28, 60); sh.setColumnWidth(W, 90);
   sh.activate();
   Logger.log('票差最佳誤差 ' + bestM + '；加分2 最佳誤差 ' + bestQ2);
-  Logger.log(rows.slice(2).map(r => r[0] + '. ' + r[2] + ' ' + r[1] + '分').join(' | '));
+  Logger.log(rows.slice(3).map(r => r[0] + '. ' + r[2] + ' ' + r[1] + '分').join(' | '));
 }
